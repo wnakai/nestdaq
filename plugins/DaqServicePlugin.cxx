@@ -704,6 +704,14 @@ void Plugin::registerService()
         fUpdateTimeKey  = join({std::string{kTopPrefix}, fServiceName, fId, std::string{kUpdateTimePrefix}}, fSeparator);
         fRegisteredKeys.insert(fFairMQStateKey);
         fRegisteredKeys.insert(fUpdateTimeKey);
+
+        // Automatic ID allocation publishes presence while holding the resource lock.
+        // Explicit IDs skip that path but still need a key for TTL updates and cleanup.
+        if (fPresence->key.empty()) {
+            fPresence->key = join({std::string{kTopPrefix}, fServiceName, fId, std::string{kPresencePrefix}}, fSeparator);
+            fClient->setex(fPresence->key, fMaxTtl, boost::uuids::to_string(fUuid));
+            fRegisteredKeys.insert(fPresence->key);
+        }
         LOG(debug) << " precense (key) = " << fPresence->key << ", presence (ttl) = " << fMaxTtl;
 
         if (!fContext) {

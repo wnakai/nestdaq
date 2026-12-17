@@ -33,7 +33,6 @@ namespace bpo = boost::program_options;
 using namespace std::string_literals;
 
 static constexpr uint64_t kDefaultPollIntervalMs{500};
-static constexpr int kWebSocketRetryIntervalMs{1000};
 
 std::mutex gWsMutex; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 std::unordered_map<unsigned int, std::pair<std::shared_ptr<WebSocketSession>, std::string>> gWsSessions; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
@@ -47,6 +46,7 @@ bpo::options_description makeOption() {
     wsOptions.add_options()
              //
              //
+             ("controller-helper", bpo::value<std::string>()->default_value(""), "Run1c controller helper script (enables controller-request for RUN and STOP)")
              ("http-uri",  bpo::value<std::string>()->default_value("http://0.0.0.0:8080"), "http server URI. (scheme://address:port)")
              //
              ("threads", bpo::value<unsigned int>()->default_value(1), "number of threads for http server")
@@ -190,7 +190,7 @@ int main(int argc, char* argv[]) { // NOLINT(bugprone-exception-escape)
     LOG(info) << "command-channel   = " << kChannel;
     LOG(info) << "separator         = " << kSep;
 
-    gDaqControl = std::make_unique<WebGui>();
+    gDaqControl = std::make_unique<WebGui>(vm["controller-helper"].as<std::string>());
 
     gDaqControl->setPollIntervalMs(vm["poll-interval"].as<uint64_t>());
     if (!gDaqControl->connectToRedis(kRedisUri, kChannel, kSep)) {
@@ -198,9 +198,9 @@ int main(int argc, char* argv[]) { // NOLINT(bugprone-exception-escape)
     }
     // ============================================
     gDaqControl->setSendFunction([](auto conn_id, const auto& arg) {
+        std::lock_guard<std::mutex> lock{gWsMutex};
         if (gWsSessions.empty()) {
             LOG(debug) << " no websocket clients";
-            std::this_thread::sleep_for(std::chrono::milliseconds(kWebSocketRetryIntervalMs));
             return;
         }
         if (conn_id==0) { // broadcast message to registered clients
